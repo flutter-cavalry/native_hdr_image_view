@@ -25,6 +25,7 @@ class _MyAppState extends State<MyApp> {
   String? _error;
   BoxFit _fit = BoxFit.contain;
   bool _isPicking = false;
+  bool _zoomMode = false;
 
   Future<void> _selectImage() async {
     setState(() {
@@ -133,6 +134,19 @@ class _MyAppState extends State<MyApp> {
                         },
                       ),
                     ),
+                    MergeSemantics(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          const Text('Zoom mode'),
+                          Switch(
+                            value: _zoomMode,
+                            onChanged: (value) =>
+                                setState(() => _zoomMode = value),
+                          ),
+                        ],
+                      ),
+                    ),
                     IconButton(
                       tooltip: 'Clear image',
                       onPressed: _imagePath == null
@@ -177,6 +191,15 @@ class _MyAppState extends State<MyApp> {
                                 SizedBox(height: 12),
                                 Text('No image selected'),
                               ],
+                            ),
+                          )
+                        : _zoomMode
+                        ? InteractiveViewer(
+                            child: IgnorePointer(
+                              child: NativeHdrImageView.file(
+                                File(_imagePath!),
+                                fit: _fit,
+                              ),
                             ),
                           )
                         : NativeHdrImageView.file(File(_imagePath!), fit: _fit),
