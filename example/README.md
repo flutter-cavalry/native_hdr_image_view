@@ -2,6 +2,10 @@
 
 Demonstrates how to use the native_hdr_image_view plugin.
 
+On iOS and Android, **Open image** selects a photo from the system photo
+picker. On macOS, it opens a file picker. Photo picker results are temporary
+files intended for the current app session.
+
 ## Getting Started
 
 This project is a starting point for a Flutter application.

@@ -1,7 +1,11 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:native_hdr_image_view/native_hdr_image_view.dart';
 
 void main() {
@@ -28,27 +32,40 @@ class _MyAppState extends State<MyApp> {
       _error = null;
     });
     try {
-      final file = await openFile(
-        acceptedTypeGroups: const <XTypeGroup>[
-          XTypeGroup(
-            label: 'Images',
-            uniformTypeIdentifiers: <String>['public.image'],
-            extensions: <String>[
-              'heic',
-              'heif',
-              'avif',
-              'jpg',
-              'jpeg',
-              'png',
-              'tif',
-              'tiff',
-              'gif',
-              'webp',
-              'bmp',
-            ],
-          ),
-        ],
-      );
+      final isMobile =
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android;
+      final picker = ImagePickerPlatform.instance;
+      if (defaultTargetPlatform == TargetPlatform.android &&
+          picker is ImagePickerAndroid) {
+        picker.useAndroidPhotoPicker = true;
+      }
+      final file = isMobile
+          ? await ImagePicker().pickImage(
+              source: ImageSource.gallery,
+              requestFullMetadata: false,
+            )
+          : await openFile(
+              acceptedTypeGroups: const <XTypeGroup>[
+                XTypeGroup(
+                  label: 'Images',
+                  uniformTypeIdentifiers: <String>['public.image'],
+                  extensions: <String>[
+                    'heic',
+                    'heif',
+                    'avif',
+                    'jpg',
+                    'jpeg',
+                    'png',
+                    'tif',
+                    'tiff',
+                    'gif',
+                    'webp',
+                    'bmp',
+                  ],
+                ),
+              ],
+            );
       if (!mounted || file == null) return;
       setState(() {
         _imagePath = file.path;

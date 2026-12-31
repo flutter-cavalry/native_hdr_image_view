@@ -1,7 +1,10 @@
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:native_hdr_image_view/native_hdr_image_view.dart';
 import 'package:native_hdr_image_view_example/main.dart';
 
@@ -22,21 +25,46 @@ class FakeFileSelector extends FileSelectorPlatform {
   }
 }
 
+class FakePhotoPicker extends ImagePickerAndroid {
+  XFile? file;
+  Object? error;
+  ImageSource? source;
+  ImagePickerOptions? options;
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async {
+    this.source = source;
+    this.options = options;
+    if (error != null) throw error!;
+    return file;
+  }
+}
+
 void main() {
   late FakeFileSelector picker;
   late FileSelectorPlatform originalPicker;
+  late FakePhotoPicker photoPicker;
+  late ImagePickerPlatform originalPhotoPicker;
 
   setUp(() {
     originalPicker = FileSelectorPlatform.instance;
     picker = FakeFileSelector();
     FileSelectorPlatform.instance = picker;
+    originalPhotoPicker = ImagePickerPlatform.instance;
+    photoPicker = FakePhotoPicker();
+    ImagePickerPlatform.instance = photoPicker;
   });
 
   tearDown(() {
     FileSelectorPlatform.instance = originalPicker;
+    ImagePickerPlatform.instance = originalPhotoPicker;
   });
 
   final platforms = TargetPlatformVariant(<TargetPlatform>{
+    TargetPlatform.android,
     TargetPlatform.iOS,
     TargetPlatform.macOS,
   });
@@ -85,14 +113,26 @@ void main() {
     });
 
     picker.file = XFile('/tmp/hdr.heic');
+    photoPicker.file = XFile('/tmp/hdr.heic');
     await tester.pumpWidget(const MyApp());
     await tester.tap(find.text('Open image'));
     await tester.pumpAndSettle();
 
-    expect(
-      picker.acceptedTypes!.single.uniformTypeIdentifiers,
-      contains('public.image'),
-    );
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      expect(
+        picker.acceptedTypes!.single.uniformTypeIdentifiers,
+        contains('public.image'),
+      );
+      expect(photoPicker.source, isNull);
+    } else {
+      expect(picker.acceptedTypes, isNull);
+      expect(photoPicker.source, ImageSource.gallery);
+      expect(photoPicker.options!.requestFullMetadata, isFalse);
+      expect(photoPicker.options!.imageQuality, isNull);
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        expect(photoPicker.useAndroidPhotoPicker, isTrue);
+      }
+    }
     expect(find.text('hdr.heic'), findsOneWidget);
     expect(
       tester
@@ -113,6 +153,7 @@ void main() {
     }
 
     picker.file = null;
+    photoPicker.file = null;
     await tester.tap(find.text('Open image'));
     await tester.pumpAndSettle();
     expect(find.text('hdr.heic'), findsOneWidget);
@@ -142,6 +183,7 @@ void main() {
     tester,
   ) async {
     picker.error = PlatformException(code: 'picker_failed');
+    photoPicker.error = PlatformException(code: 'picker_failed');
     await tester.pumpWidget(const MyApp());
     await tester.tap(find.text('Open image'));
     await tester.pumpAndSettle();
@@ -152,6 +194,7 @@ void main() {
       isNotNull,
     );
     picker.error = null;
+    photoPicker.error = null;
     await tester.tap(find.text('Open image'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not open image:'), findsNothing);
