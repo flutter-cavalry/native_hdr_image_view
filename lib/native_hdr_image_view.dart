@@ -14,6 +14,8 @@ class NativeHdrImageView extends StatefulWidget {
     this.height,
     this.fit = BoxFit.contain,
     this.errorBuilder,
+    this.frameBuilder,
+    this.loadingBuilder,
   }) : imageBytes = null,
        imageUrl = null,
        assert(width == null || width >= 0),
@@ -26,6 +28,8 @@ class NativeHdrImageView extends StatefulWidget {
     double? height,
     BoxFit fit = BoxFit.contain,
     ImageErrorWidgetBuilder? errorBuilder,
+    ImageFrameBuilder? frameBuilder,
+    ImageLoadingBuilder? loadingBuilder,
   }) : this(
          key: key,
          imagePath: file.path,
@@ -33,6 +37,8 @@ class NativeHdrImageView extends StatefulWidget {
          height: height,
          fit: fit,
          errorBuilder: errorBuilder,
+         frameBuilder: frameBuilder,
+         loadingBuilder: loadingBuilder,
        );
 
   const NativeHdrImageView.bytes(
@@ -42,6 +48,8 @@ class NativeHdrImageView extends StatefulWidget {
     this.height,
     this.fit = BoxFit.contain,
     this.errorBuilder,
+    this.frameBuilder,
+    this.loadingBuilder,
   }) : imageBytes = bytes,
        imagePath = null,
        imageUrl = null,
@@ -55,6 +63,8 @@ class NativeHdrImageView extends StatefulWidget {
     this.height,
     this.fit = BoxFit.contain,
     this.errorBuilder,
+    this.frameBuilder,
+    this.loadingBuilder,
   }) : imageUrl = url,
        imagePath = null,
        imageBytes = null,
@@ -68,6 +78,8 @@ class NativeHdrImageView extends StatefulWidget {
   final double? height;
   final BoxFit fit;
   final ImageErrorWidgetBuilder? errorBuilder;
+  final ImageFrameBuilder? frameBuilder;
+  final ImageLoadingBuilder? loadingBuilder;
 
   /// Whether the current OS provides native HDR image rendering support.
   ///
@@ -204,6 +216,13 @@ class _NativeHdrImageViewState extends State<NativeHdrImageView> {
     }
     final errorBuilder = widget.errorBuilder;
     final showError = _error != null && errorBuilder != null;
+    final frameBuilder = widget.frameBuilder;
+    final loadingBuilder = widget.loadingBuilder;
+    final hasSource =
+        widget.imagePath != null ||
+        widget.imageBytes != null ||
+        widget.imageUrl != null;
+    final isLoading = hasSource && _imageSize == null && _error == null;
     return LayoutBuilder(
       builder: (context, parentConstraints) {
         final constraints = parentConstraints.tighten(
@@ -226,6 +245,20 @@ class _NativeHdrImageViewState extends State<NativeHdrImageView> {
             : constraints.constrainSizeAndAttemptToPreserveAspectRatio(
                 _imageSize!,
               );
+        // Keep the platform view mounted while builders render their overlays.
+        Widget image = const SizedBox.expand();
+        if (_error == null && frameBuilder != null) {
+          image = frameBuilder(
+            context,
+            image,
+            _imageSize == null ? null : 0,
+            false,
+          );
+        }
+        if (isLoading && loadingBuilder != null) {
+          image = loadingBuilder(context, image, null);
+        }
+        final child = Stack(fit: StackFit.expand, children: [view, image]);
         return SizedBox(
           width: size.width,
           height: size.height,
@@ -233,7 +266,7 @@ class _NativeHdrImageViewState extends State<NativeHdrImageView> {
             index: showError ? 1 : 0,
             sizing: StackFit.passthrough,
             children: [
-              view,
+              child,
               if (showError) errorBuilder(context, _error!, _errorStack),
             ],
           ),

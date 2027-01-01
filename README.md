@@ -55,6 +55,15 @@ When supplied, the builder displays a replacement widget instead of reporting
 the failure to `FlutterError.onError`. Changing the source clears the error and
 loads the new image. Failures from replaced sources or disposed widgets are ignored.
 
+`frameBuilder` and `loadingBuilder` are also available on all constructors, with
+the same callback signatures as Flutter's `Image`. The first frame is reported
+as frame `0` after the native image has loaded, and `wasSynchronouslyLoaded` is
+always `false`. While loading, `loadingBuilder` receives a null progress event;
+native download progress is not currently available. The native view stays
+mounted beneath builder output so placeholders do not interrupt the native
+decode. The builder's `child` is an overlay slot; it is not the native view
+itself.
+
 ### Network And File Access
 
 Network images are supported on Android, iOS, and macOS. Android uses native

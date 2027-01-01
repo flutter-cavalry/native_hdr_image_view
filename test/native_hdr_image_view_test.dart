@@ -177,6 +177,50 @@ void main() {
       expect(updates, hasLength(updateCount));
       expect(tester.getSize(viewFinder), const Size(300, 180));
 
+      final pendingLoad = Completer<void>();
+      onUpdate = () => pendingLoad.future;
+      dimensions = {'width': 200, 'height': 100};
+      final frames = <int?>[];
+      final synchronousLoads = <bool>[];
+      final progressEvents = <ImageChunkEvent?>[];
+      Widget frameBuilder(
+        BuildContext context,
+        Widget child,
+        int? frame,
+        bool wasSynchronouslyLoaded,
+      ) {
+        frames.add(frame);
+        synchronousLoads.add(wasSynchronouslyLoaded);
+        return frame == null ? const Text('Waiting for image') : child;
+      }
+
+      Widget loadingBuilder(
+        BuildContext context,
+        Widget child,
+        ImageChunkEvent? event,
+      ) {
+        progressEvents.add(event);
+        return child;
+      }
+
+      await showView(
+        NativeHdrImageView.file(
+          File('/tmp/loading.heic'),
+          frameBuilder: frameBuilder,
+          loadingBuilder: loadingBuilder,
+        ),
+      );
+      expect(find.text('Waiting for image'), findsOneWidget);
+      expect(progressEvents, isNotEmpty);
+      expect(progressEvents.every((event) => event == null), isTrue);
+      pendingLoad.complete();
+      await tester.pumpAndSettle();
+      expect(frames, contains(null));
+      expect(frames, contains(0));
+      expect(synchronousLoads, everyElement(false));
+      expect(find.text('Waiting for image'), findsNothing);
+      onUpdate = null;
+
       final failure = PlatformException(
         code: 'invalid_image',
         message: 'Cannot decode image.',
@@ -244,6 +288,14 @@ void main() {
 
       await show(null, BoxFit.contain);
       expect((updates.last.arguments as Map)['imagePath'], isNull);
+      final progressEventCount = progressEvents.length;
+      await showView(
+        NativeHdrImageView(
+          frameBuilder: frameBuilder,
+          loadingBuilder: loadingBuilder,
+        ),
+      );
+      expect(progressEvents, hasLength(progressEventCount));
       expect(viewIds, hasLength(1));
       final disposedRequest = Completer<void>();
       onUpdate = () => disposedRequest.future;
