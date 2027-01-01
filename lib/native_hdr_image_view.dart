@@ -92,6 +92,7 @@ class _NativeHdrImageViewState extends State<NativeHdrImageView> {
   MethodChannel? _channel;
   Object? _error;
   StackTrace? _errorStack;
+  Size? _imageSize;
   int _request = 0;
 
   Map<String, Object?> get _parameters => <String, Object?>{
@@ -108,6 +109,11 @@ class _NativeHdrImageViewState extends State<NativeHdrImageView> {
         oldWidget.imageBytes != widget.imageBytes ||
         oldWidget.imageUrl != widget.imageUrl ||
         oldWidget.fit != widget.fit) {
+      if (oldWidget.imagePath != widget.imagePath ||
+          oldWidget.imageBytes != widget.imageBytes ||
+          oldWidget.imageUrl != widget.imageUrl) {
+        _imageSize = null;
+      }
       _error = null;
       _errorStack = null;
       _updateView();
@@ -119,7 +125,27 @@ class _NativeHdrImageViewState extends State<NativeHdrImageView> {
     if (channel == null) return;
     final request = ++_request;
     try {
-      await channel.invokeMethod<void>('update', _parameters);
+      final dimensions = await channel.invokeMapMethod<String, dynamic>(
+        'update',
+        _parameters,
+      );
+      if (!mounted || request != _request || dimensions == null) return;
+      final width = dimensions['width'];
+      final height = dimensions['height'];
+      if (width is! num ||
+          height is! num ||
+          !width.isFinite ||
+          !height.isFinite ||
+          width <= 0 ||
+          height <= 0) {
+        throw PlatformException(
+          code: 'invalid_image_size',
+          message: 'Native decoder returned invalid image dimensions.',
+        );
+      }
+      setState(() {
+        _imageSize = Size(width.toDouble(), height.toDouble());
+      });
     } on PlatformException catch (error, stack) {
       if (!mounted || request != _request) return;
       setState(() {
@@ -178,17 +204,41 @@ class _NativeHdrImageViewState extends State<NativeHdrImageView> {
     }
     final errorBuilder = widget.errorBuilder;
     final showError = _error != null && errorBuilder != null;
-    return SizedBox(
-      width: widget.width,
-      height: widget.height,
-      child: IndexedStack(
-        index: showError ? 1 : 0,
-        sizing: StackFit.passthrough,
-        children: [
-          view,
-          if (showError) errorBuilder(context, _error!, _errorStack),
-        ],
-      ),
+    return LayoutBuilder(
+      builder: (context, parentConstraints) {
+        final constraints = parentConstraints.tighten(
+          width: widget.width,
+          height: widget.height,
+        );
+        // A non-empty bootstrap view lets the native decoder start even when
+        // the parent supplies unbounded constraints.
+        final size = _imageSize == null
+            ? constraints.constrain(
+                Size(
+                  parentConstraints.hasBoundedWidth
+                      ? parentConstraints.maxWidth
+                      : 1,
+                  parentConstraints.hasBoundedHeight
+                      ? parentConstraints.maxHeight
+                      : 1,
+                ),
+              )
+            : constraints.constrainSizeAndAttemptToPreserveAspectRatio(
+                _imageSize!,
+              );
+        return SizedBox(
+          width: size.width,
+          height: size.height,
+          child: IndexedStack(
+            index: showError ? 1 : 0,
+            sizing: StackFit.passthrough,
+            children: [
+              view,
+              if (showError) errorBuilder(context, _error!, _errorStack),
+            ],
+          ),
+        );
+      },
     );
   }
 }

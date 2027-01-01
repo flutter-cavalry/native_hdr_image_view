@@ -120,7 +120,7 @@ internal class NativeHdrImagePlatformView(
             if (load != null) {
                 pendingResults.add(result)
             } else {
-                result.success(null)
+                result.success(imageDimensions())
             }
             return
         }
@@ -383,11 +383,20 @@ internal class NativeHdrImagePlatformView(
         pendingResults.clear()
         for (result in results) {
             if (errorCode == null) {
-                result.success(null)
+                result.success(imageDimensions())
             } else {
                 result.error(errorCode, message, details)
             }
         }
+    }
+
+    private fun imageDimensions(): Map<String, Int>? {
+        val drawable = imageView.drawable ?: return null
+        val bitmap = (drawable as? BitmapDrawable)?.bitmap
+        return mapOf(
+            "width" to (bitmap?.width ?: drawable.intrinsicWidth),
+            "height" to (bitmap?.height ?: drawable.intrinsicHeight),
+        )
     }
 
     companion object {

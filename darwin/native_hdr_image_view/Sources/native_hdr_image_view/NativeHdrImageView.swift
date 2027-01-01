@@ -161,7 +161,7 @@ private final class NativeHdrImageContainer: ImageContainer {
       if request != nil {
         pendingResults.append(result)
       } else {
-        result(nil)
+        result(imageDimensions())
       }
       return
     }
@@ -230,13 +230,37 @@ private final class NativeHdrImageContainer: ImageContainer {
     }
     source = nextSource
     layoutImage()
-    result(nil)
+    result(imageDimensions())
   }
 
   private func completePending(_ error: FlutterError?) {
     let results = pendingResults
     pendingResults.removeAll()
-    for result in results { result(error) }
+    for result in results {
+      if let error = error {
+        result(error)
+      } else {
+        result(imageDimensions())
+      }
+    }
+  }
+
+  private func imageDimensions() -> [String: Double]? {
+    guard let image = imageView.image else { return nil }
+    #if os(iOS)
+      return [
+        "width": Double(image.size.width * image.scale),
+        "height": Double(image.size.height * image.scale),
+      ]
+    #elseif os(macOS)
+      guard let representation = image.representations.max(by: {
+        $0.pixelsWide * $0.pixelsHigh < $1.pixelsWide * $1.pixelsHigh
+      }) else { return nil }
+      return [
+        "width": Double(representation.pixelsWide),
+        "height": Double(representation.pixelsHigh),
+      ]
+    #endif
   }
 
   private func layoutImage() {

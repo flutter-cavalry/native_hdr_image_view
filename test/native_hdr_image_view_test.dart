@@ -52,6 +52,7 @@ void main() {
       final messenger = tester.binding.defaultBinaryMessenger;
       final updates = <MethodCall>[];
       Future<void> Function()? onUpdate;
+      Map<String, num>? dimensions;
       final viewIds = <int>[];
       Map<Object?, Object?>? creationParameters;
       messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
@@ -69,8 +70,9 @@ void main() {
             MethodChannel('native_hdr_image_view/$id'),
             (call) async {
               updates.add(call);
+              final decodedDimensions = dimensions;
               await onUpdate?.call();
-              return null;
+              return decodedDimensions;
             },
           );
         }
@@ -249,6 +251,56 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       disposedRequest.completeError(failure);
       await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      Future<void> showUnbounded(String path) async {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: OverflowBox(
+                maxWidth: double.infinity,
+                maxHeight: double.infinity,
+                child: NativeHdrImageView.file(
+                  File(path),
+                  errorBuilder: errorBuilder,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      onUpdate = null;
+      dimensions = {'width': 320, 'height': 160};
+      await showUnbounded('/tmp/intrinsic.heic');
+      expect(tester.getSize(viewFinder), const Size(320, 160));
+      final intrinsicView = tester.widget<NativeHdrImageView>(
+        find.byType(NativeHdrImageView),
+      );
+      expect(intrinsicView.width, isNull);
+      expect(intrinsicView.height, isNull);
+      final intrinsicUpdateCount = updates.length;
+      await showUnbounded('/tmp/intrinsic.heic');
+      expect(updates.length, intrinsicUpdateCount);
+
+      final oldDecode = Completer<void>();
+      onUpdate = () => oldDecode.future;
+      dimensions = {'width': 800, 'height': 400};
+      await showUnbounded('/tmp/old-size.heic');
+      onUpdate = null;
+      dimensions = {'width': 300, 'height': 100};
+      await showUnbounded('/tmp/new-size.heic');
+      expect(tester.getSize(viewFinder), const Size(300, 100));
+      oldDecode.complete();
+      await tester.pumpAndSettle();
+      expect(tester.getSize(viewFinder), const Size(300, 100));
+
+      dimensions = {'width': 0, 'height': 100};
+      await showUnbounded('/tmp/invalid-size.heic');
+      expect(find.text('Image failed'), findsOneWidget);
+      expect((receivedError! as PlatformException).code, 'invalid_image_size');
       expect(tester.takeException(), isNull);
     }, variant: TargetPlatformVariant(<TargetPlatform>{platform}));
   }
