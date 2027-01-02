@@ -84,14 +84,12 @@ private final class NativeHdrImageContainer: ImageContainer {
   private enum Source: Equatable {
     case file(String)
     case bytes(Data)
-    case network(URL)
   }
 
   private let imageView = PlatformImageView()
   private let channel: FlutterMethodChannel
   private var fit = "contain"
   private var source: Source?
-  private var request: URLSessionDataTask?
   private var isLoading = false
   private var requestID = 0
   private var pendingResults: [FlutterResult] = []
@@ -140,7 +138,6 @@ private final class NativeHdrImageContainer: ImageContainer {
   required init?(coder: NSCoder) { nil }
 
   deinit {
-    request?.cancel()
     for result in pendingResults { result(nil) }
     channel.setMethodCallHandler(nil)
   }
@@ -153,19 +150,7 @@ private final class NativeHdrImageContainer: ImageContainer {
       return
     }
     let nextSource: Source?
-    if let urlString = parameters["imageUrl"] as? String {
-      guard let url = URL(string: urlString),
-        let scheme = url.scheme?.lowercased(),
-        ["https", "http"].contains(scheme), url.host != nil
-      else {
-        result(
-          FlutterError(
-            code: "invalid_url", message: "Expected an HTTP or HTTPS image URL.", details: urlString
-          ))
-        return
-      }
-      nextSource = .network(url)
-    } else if let bytes = parameters["imageBytes"] as? FlutterStandardTypedData {
+    if let bytes = parameters["imageBytes"] as? FlutterStandardTypedData {
       nextSource = .bytes(bytes.data)
     } else if let path = parameters["imagePath"] as? String {
       nextSource = .file(path)
@@ -185,8 +170,6 @@ private final class NativeHdrImageContainer: ImageContainer {
     }
 
     requestID += 1
-    request?.cancel()
-    request = nil
     isLoading = false
     completePending(nil)
     source = nil
@@ -204,7 +187,6 @@ private final class NativeHdrImageContainer: ImageContainer {
     let completion: (PlatformImage?, FlutterError?) -> Void = { [weak self] image, failure in
       DispatchQueue.main.async { [weak self] in
         guard let self = self, self.requestID == currentRequestID else { return }
-        self.request = nil
         self.isLoading = false
         if failure != nil { self.source = nil }
         self.imageView.image = image
@@ -230,32 +212,6 @@ private final class NativeHdrImageContainer: ImageContainer {
             code: "invalid_image", message: "Cannot decode image bytes.", details: nil),
           completion: completion)
       }
-    case .network(let url):
-      request = URLSession.shared.dataTask(with: url) { data, response, error in
-        if let error = error {
-          completion(
-            nil,
-            FlutterError(
-              code: "network_error", message: error.localizedDescription,
-              details: url.absoluteString))
-        } else if let response = response as? HTTPURLResponse,
-          !(200...299).contains(response.statusCode)
-        {
-          completion(
-            nil,
-            FlutterError(
-              code: "network_error", message: "HTTP \(response.statusCode)",
-              details: url.absoluteString))
-        } else {
-          Self.prepareImage(
-            data.flatMap { PlatformImage(data: $0) },
-            failure: FlutterError(
-              code: "invalid_image", message: "Cannot decode downloaded image.",
-              details: url.absoluteString),
-            completion: completion)
-        }
-      }
-      request?.resume()
     }
   }
 

@@ -17,7 +17,6 @@ class NativeHdrImageView extends StatefulWidget {
     this.frameBuilder,
     this.loadingBuilder,
   }) : imageBytes = null,
-       imageUrl = null,
        assert(width == null || width >= 0),
        assert(height == null || height >= 0);
 
@@ -52,28 +51,11 @@ class NativeHdrImageView extends StatefulWidget {
     this.loadingBuilder,
   }) : imageBytes = bytes,
        imagePath = null,
-       imageUrl = null,
-       assert(width == null || width >= 0),
-       assert(height == null || height >= 0);
-
-  const NativeHdrImageView.network(
-    String url, {
-    super.key,
-    this.width,
-    this.height,
-    this.fit = BoxFit.contain,
-    this.errorBuilder,
-    this.frameBuilder,
-    this.loadingBuilder,
-  }) : imageUrl = url,
-       imagePath = null,
-       imageBytes = null,
        assert(width == null || width >= 0),
        assert(height == null || height >= 0);
 
   final String? imagePath;
   final Uint8List? imageBytes;
-  final String? imageUrl;
   final double? width;
   final double? height;
   final BoxFit fit;
@@ -110,7 +92,6 @@ class _NativeHdrImageViewState extends State<NativeHdrImageView> {
   Map<String, Object?> get _parameters => <String, Object?>{
     'imagePath': widget.imagePath,
     if (widget.imageBytes != null) 'imageBytes': widget.imageBytes,
-    if (widget.imageUrl != null) 'imageUrl': widget.imageUrl,
     'fit': widget.fit.name,
   };
 
@@ -119,11 +100,9 @@ class _NativeHdrImageViewState extends State<NativeHdrImageView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imagePath != widget.imagePath ||
         oldWidget.imageBytes != widget.imageBytes ||
-        oldWidget.imageUrl != widget.imageUrl ||
         oldWidget.fit != widget.fit) {
       if (oldWidget.imagePath != widget.imagePath ||
-          oldWidget.imageBytes != widget.imageBytes ||
-          oldWidget.imageUrl != widget.imageUrl) {
+          oldWidget.imageBytes != widget.imageBytes) {
         _imageSize = null;
       }
       _error = null;
@@ -218,10 +197,7 @@ class _NativeHdrImageViewState extends State<NativeHdrImageView> {
     final showError = _error != null && errorBuilder != null;
     final frameBuilder = widget.frameBuilder;
     final loadingBuilder = widget.loadingBuilder;
-    final hasSource =
-        widget.imagePath != null ||
-        widget.imageBytes != null ||
-        widget.imageUrl != null;
+    final hasSource = widget.imagePath != null || widget.imageBytes != null;
     final isLoading = hasSource && _imageSize == null && _error == null;
     return LayoutBuilder(
       builder: (context, parentConstraints) {

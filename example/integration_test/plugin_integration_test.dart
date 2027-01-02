@@ -6,7 +6,6 @@
 // For more information about Flutter integration tests, please see
 // https://flutter.dev/to/integration-testing
 
-import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -40,27 +39,7 @@ void main() {
       'native_hdr_sources',
     );
     final file = await File('${directory.path}/image.png').writeAsBytes(bytes);
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final delayedRequest = Completer<HttpRequest>();
-    server.listen((request) async {
-      if (request.uri.path == '/slow') {
-        delayedRequest.complete(request);
-        return;
-      }
-      if (request.uri.path == '/missing') {
-        request.response.statusCode = HttpStatus.notFound;
-      } else if (request.uri.path == '/invalid') {
-        request.response.write('not an image');
-      } else {
-        request.response.headers.contentType = ContentType('image', 'png');
-        request.response.add(bytes);
-      }
-      await request.response.close();
-    });
-    addTearDown(() async {
-      await server.close(force: true);
-      await directory.delete(recursive: true);
-    });
+    addTearDown(() => directory.delete(recursive: true));
 
     final id = platformViewsRegistry.getNextPlatformViewId();
     final parameters = <String, Object?>{'imagePath': null, 'fit': 'contain'};
@@ -81,7 +60,6 @@ void main() {
           );
     addTearDown(controller.dispose);
     final channel = MethodChannel('native_hdr_image_view/$id');
-    final baseUrl = 'http://127.0.0.1:${server.port}';
 
     await channel.invokeMethod<void>('update', <String, Object?>{
       'imagePath': file.path,
@@ -91,37 +69,23 @@ void main() {
       'imageBytes': bytes,
       'fit': 'contain',
     });
-    await channel.invokeMethod<void>('update', <String, Object?>{
-      'imageUrl': '$baseUrl/image.png',
+
+    final superseded = channel.invokeMethod<void>('update', <String, Object?>{
+      'imagePath': file.path,
       'fit': 'fitWidth',
     });
-
-    final pending = channel.invokeMethod<void>('update', <String, Object?>{
-      'imageUrl': '$baseUrl/slow',
-      'fit': 'contain',
-    });
-    final staleRequest = await delayedRequest.future;
     await channel.invokeMethod<void>('update', <String, Object?>{
       'imageBytes': bytes,
       'fit': 'cover',
     });
-    await pending;
-    await staleRequest.response.close();
+    await superseded;
 
     for (final source in <Map<String, Object?>>[
-      <String, Object?>{'imageUrl': 'file:///not-a-network-url'},
-      <String, Object?>{'imageUrl': '$baseUrl/missing'},
-      <String, Object?>{'imageUrl': '$baseUrl/invalid'},
       <String, Object?>{
         'imageBytes': Uint8List.fromList(<int>[1, 2, 3]),
       },
       <String, Object?>{'imagePath': '${directory.path}/missing.png'},
     ]) {
-      final expectedCode = source['imageUrl'] == 'file:///not-a-network-url'
-          ? 'invalid_url'
-          : source['imageUrl'] == '$baseUrl/missing'
-          ? 'network_error'
-          : 'invalid_image';
       await expectLater(
         channel.invokeMethod<void>('update', <String, Object?>{
           ...source,
@@ -131,7 +95,7 @@ void main() {
           isA<PlatformException>().having(
             (error) => error.code,
             'code',
-            expectedCode,
+            'invalid_image',
           ),
         ),
       );

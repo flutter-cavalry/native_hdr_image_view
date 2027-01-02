@@ -20,11 +20,8 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformView
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.util.WeakHashMap
 import java.util.concurrent.ExecutorService
@@ -51,10 +48,6 @@ internal class NativeHdrImagePlatformView(
             val path: String,
         ) : Source()
 
-        data class NetworkUrl(
-            val url: String,
-        ) : Source()
-
         class EncodedBytes(
             val bytes: ByteArray,
         ) : Source() {
@@ -63,11 +56,6 @@ internal class NativeHdrImagePlatformView(
             override fun hashCode(): Int = bytes.contentHashCode()
         }
     }
-
-    private class NetworkException(
-        message: String,
-        val details: String,
-    ) : IOException(message)
 
     private val container = FrameLayout(context)
     private val imageView = ImageView(context)
@@ -78,9 +66,6 @@ internal class NativeHdrImagePlatformView(
     private var generation = 0
     private var load: Future<*>? = null
     private val pendingResults = mutableListOf<MethodChannel.Result>()
-
-    @Volatile
-    private var activeConnection: HttpURLConnection? = null
     private var disposed = false
     private var hdrActivity: Activity? = null
 
@@ -117,13 +102,7 @@ internal class NativeHdrImagePlatformView(
             return
         }
 
-        val nextSource =
-            try {
-                parseSource(parameters)
-            } catch (error: IllegalArgumentException) {
-                result.error("invalid_url", error.message, parameters["imageUrl"])
-                return
-            }
+        val nextSource = parseSource(parameters)
         fit = parameters["fit"] as? String ?: "contain"
         updateImageMatrix()
         if (nextSource == source) {
@@ -139,8 +118,6 @@ internal class NativeHdrImagePlatformView(
         source = nextSource
         generation++
         load?.cancel(true)
-        activeConnection?.disconnect()
-        activeConnection = null
         load = null
         imageView.setImageDrawable(null)
         restoreWindowColorMode()
@@ -166,14 +143,6 @@ internal class NativeHdrImagePlatformView(
                             finishPendingRequest()
                         }
                     }
-                } catch (error: NetworkException) {
-                    mainHandler.post {
-                        if (currentGeneration == generation && !disposed) {
-                            load = null
-                            source = null
-                            finishPendingRequest("network_error", error.message, error.details)
-                        }
-                    }
                 } catch (error: Exception) {
                     mainHandler.post {
                         if (currentGeneration == generation && !disposed) {
@@ -182,7 +151,6 @@ internal class NativeHdrImagePlatformView(
                             val (message, details) =
                                 when (nextSource) {
                                     is Source.FilePath -> "Cannot load image file." to nextSource.path
-                                    is Source.NetworkUrl -> "Cannot decode downloaded image." to nextSource.url
                                     is Source.EncodedBytes -> "Cannot decode image bytes." to null
                                 }
                             finishPendingRequest("invalid_image", message, details)
@@ -196,8 +164,6 @@ internal class NativeHdrImagePlatformView(
         disposed = true
         generation++
         load?.cancel(true)
-        activeConnection?.disconnect()
-        activeConnection = null
         finishPendingRequest()
         channel.setMethodCallHandler(null)
         restoreWindowColorMode()
@@ -205,19 +171,6 @@ internal class NativeHdrImagePlatformView(
     }
 
     private fun parseSource(parameters: Map<*, *>): Source? {
-        val urlString = parameters["imageUrl"] as? String
-        if (urlString != null) {
-            val url =
-                try {
-                    URL(urlString)
-                } catch (error: Exception) {
-                    throw IllegalArgumentException("Expected an HTTP or HTTPS image URL.", error)
-                }
-            if (url.protocol !in setOf("http", "https") || url.host.isBlank()) {
-                throw IllegalArgumentException("Expected an HTTP or HTTPS image URL.")
-            }
-            return Source.NetworkUrl(urlString)
-        }
         (parameters["imageBytes"] as? ByteArray)?.let {
             return Source.EncodedBytes(it.clone())
         }
@@ -245,10 +198,6 @@ internal class NativeHdrImagePlatformView(
                 is Source.EncodedBytes -> {
                     source.bytes
                 }
-
-                is Source.NetworkUrl -> {
-                    download(source.url)
-                }
             }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -261,35 +210,6 @@ internal class NativeHdrImagePlatformView(
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 ?: throw IOException("Cannot decode image bytes.")
         return BitmapDrawable(container.resources, bitmap)
-    }
-
-    private fun download(urlString: String): ByteArray {
-        val connection =
-            (URL(urlString).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 15_000
-                instanceFollowRedirects = true
-            }
-        activeConnection = connection
-        try {
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                throw NetworkException("HTTP $status", urlString)
-            }
-            return connection.inputStream.use { input ->
-                ByteArrayOutputStream().use { output ->
-                    input.copyTo(output)
-                    output.toByteArray()
-                }
-            }
-        } catch (error: NetworkException) {
-            throw error
-        } catch (error: Exception) {
-            throw NetworkException(error.message ?: "Network request failed.", urlString)
-        } finally {
-            if (activeConnection === connection) activeConnection = null
-            connection.disconnect()
-        }
     }
 
     private fun updateWindowColorMode(drawable: Drawable) {

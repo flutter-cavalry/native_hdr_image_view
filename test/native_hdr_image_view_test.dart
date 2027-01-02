@@ -153,22 +153,17 @@ void main() {
       expect(tester.getSize(viewFinder), const Size(160, 90));
 
       await showView(
-        const NativeHdrImageView.network(
-          'https://example.com/hdr.heic',
+        const NativeHdrImageView(
+          imagePath: '/tmp/resized.heic',
           width: 200,
           height: 150,
           fit: BoxFit.cover,
         ),
       );
-      expect(updates.last.arguments, <String, Object?>{
-        'imagePath': null,
-        'imageUrl': 'https://example.com/hdr.heic',
-        'fit': 'cover',
-      });
       final updateCount = updates.length;
       await showView(
-        const NativeHdrImageView.network(
-          'https://example.com/hdr.heic',
+        const NativeHdrImageView(
+          imagePath: '/tmp/resized.heic',
           width: 300,
           height: 180,
           fit: BoxFit.cover,
@@ -243,10 +238,6 @@ void main() {
           errorBuilder: errorBuilder,
         ),
         NativeHdrImageView.bytes(bytes, errorBuilder: errorBuilder),
-        NativeHdrImageView.network(
-          'https://example.com/missing.heic',
-          errorBuilder: errorBuilder,
-        ),
       ]) {
         onUpdate = () async => throw failure;
         await showView(failedView);

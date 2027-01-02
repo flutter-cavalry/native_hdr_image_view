@@ -1,3 +1,9 @@
+## 0.3.0
+
+- **Breaking:** Remove `NativeHdrImageView.network` and the Android `INTERNET`
+  permission. Use `NativeHdrImageView.file` or `NativeHdrImageView.bytes`.
+- Load images asynchronously on iOS and macOS.
+
 ## 0.2.0
 
 - Replace `onLoad` with Flutter-compatible `frameBuilder` and `loadingBuilder`
