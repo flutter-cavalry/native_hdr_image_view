@@ -12,6 +12,23 @@
   private typealias PlatformImageView = NSImageView
 #endif
 
+#if os(macOS)
+  extension NSImage {
+    func prepareBitmapRepresentations() -> Bool {
+      precondition(!Thread.isMainThread)
+      guard isValid, !representations.isEmpty else { return false }
+      for representation in representations {
+        if let bitmap = representation as? NSBitmapImageRep,
+          bitmap.bitmapData == nil
+        {
+          return false
+        }
+      }
+      return true
+    }
+  }
+#endif
+
 final class NativeHdrImageViewFactory: NSObject, FlutterPlatformViewFactory {
   private let messenger: FlutterBinaryMessenger
 
@@ -75,6 +92,7 @@ private final class NativeHdrImageContainer: ImageContainer {
   private var fit = "contain"
   private var source: Source?
   private var request: URLSessionDataTask?
+  private var isLoading = false
   private var requestID = 0
   private var pendingResults: [FlutterResult] = []
 
@@ -158,7 +176,7 @@ private final class NativeHdrImageContainer: ImageContainer {
     fit = parameters["fit"] as? String ?? "contain"
     layoutImage()
     if nextSource == source {
-      if request != nil {
+      if isLoading {
         pendingResults.append(result)
       } else {
         result(imageDimensions())
@@ -169,68 +187,98 @@ private final class NativeHdrImageContainer: ImageContainer {
     requestID += 1
     request?.cancel()
     request = nil
+    isLoading = false
     completePending(nil)
     source = nil
     imageView.image = nil
     layoutImage()
 
+    guard let nextSource = nextSource else {
+      result(nil)
+      return
+    }
+    source = nextSource
+    isLoading = true
+    pendingResults.append(result)
+    let currentRequestID = requestID
+    let completion: (PlatformImage?, FlutterError?) -> Void = { [weak self] image, failure in
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self, self.requestID == currentRequestID else { return }
+        self.request = nil
+        self.isLoading = false
+        if failure != nil { self.source = nil }
+        self.imageView.image = image
+        self.layoutImage()
+        self.completePending(failure)
+      }
+    }
+
     switch nextSource {
     case .file(let path):
-      guard let image = PlatformImage(contentsOfFile: path) else {
-        result(
-          FlutterError(
-            code: "invalid_image", message: "Cannot load image file.", details: path))
-        return
+      DispatchQueue.global(qos: .userInitiated).async {
+        Self.prepareImage(
+          PlatformImage(contentsOfFile: path),
+          failure: FlutterError(
+            code: "invalid_image", message: "Cannot load image file.", details: path),
+          completion: completion)
       }
-      imageView.image = image
     case .bytes(let data):
-      guard let image = PlatformImage(data: data) else {
-        result(
-          FlutterError(
-            code: "invalid_image", message: "Cannot decode image bytes.", details: nil))
-        return
+      DispatchQueue.global(qos: .userInitiated).async {
+        Self.prepareImage(
+          PlatformImage(data: data),
+          failure: FlutterError(
+            code: "invalid_image", message: "Cannot decode image bytes.", details: nil),
+          completion: completion)
       }
-      imageView.image = image
     case .network(let url):
-      source = nextSource
-      pendingResults.append(result)
-      let currentRequestID = requestID
-      request = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
-        DispatchQueue.main.async { [weak self] in
-          guard let self = self, self.requestID == currentRequestID else { return }
-          self.request = nil
-          let failure: FlutterError?
-          if let error = error {
-            failure = FlutterError(
+      request = URLSession.shared.dataTask(with: url) { data, response, error in
+        if let error = error {
+          completion(
+            nil,
+            FlutterError(
               code: "network_error", message: error.localizedDescription,
-              details: url.absoluteString)
-          } else if let response = response as? HTTPURLResponse,
-            !(200...299).contains(response.statusCode)
-          {
-            failure = FlutterError(
+              details: url.absoluteString))
+        } else if let response = response as? HTTPURLResponse,
+          !(200...299).contains(response.statusCode)
+        {
+          completion(
+            nil,
+            FlutterError(
               code: "network_error", message: "HTTP \(response.statusCode)",
-              details: url.absoluteString)
-          } else if let data = data, let image = PlatformImage(data: data) {
-            self.imageView.image = image
-            failure = nil
-          } else {
-            failure = FlutterError(
+              details: url.absoluteString))
+        } else {
+          Self.prepareImage(
+            data.flatMap { PlatformImage(data: $0) },
+            failure: FlutterError(
               code: "invalid_image", message: "Cannot decode downloaded image.",
-              details: url.absoluteString)
-          }
-          if failure != nil { self.source = nil }
-          self.layoutImage()
-          self.completePending(failure)
+              details: url.absoluteString),
+            completion: completion)
         }
       }
       request?.resume()
-      return
-    case nil:
-      break
     }
-    source = nextSource
-    layoutImage()
-    result(imageDimensions())
+  }
+
+  private static func prepareImage(
+    _ image: PlatformImage?,
+    failure: FlutterError,
+    completion: @escaping (PlatformImage?, FlutterError?) -> Void
+  ) {
+    guard let image = image else {
+      completion(nil, failure)
+      return
+    }
+    #if os(iOS)
+      image.prepareForDisplay { prepared in
+        completion(prepared, prepared == nil ? failure : nil)
+      }
+    #elseif os(macOS)
+      guard image.prepareBitmapRepresentations() else {
+        completion(nil, failure)
+        return
+      }
+      completion(image, nil)
+    #endif
   }
 
   private func completePending(_ error: FlutterError?) {

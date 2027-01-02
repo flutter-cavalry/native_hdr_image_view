@@ -1,9 +1,12 @@
 package com.fluttercavalry.native_hdr_image_view
 
+import android.graphics.ColorSpace
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.mockito.Mockito
 import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /*
  * This demonstrates a simple unit test of the Kotlin portion of this plugin's implementation.
@@ -24,6 +27,29 @@ internal class NativeHdrImageViewPluginTest {
 
         Mockito.verify(mockResult).success(
             android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+        )
+    }
+
+    @Test
+    fun requiresHdrWindowColorMode_recognizesHdrTransferFunctions() {
+        assertTrue(
+            requiresHdrWindowColorMode(
+                false,
+                ColorSpace.Named.BT2020_PQ.ordinal,
+            ),
+        )
+        assertTrue(
+            requiresHdrWindowColorMode(
+                false,
+                ColorSpace.Named.BT2020_HLG.ordinal,
+            ),
+        )
+        assertTrue(requiresHdrWindowColorMode(true, null))
+        assertFalse(
+            requiresHdrWindowColorMode(
+                false,
+                ColorSpace.Named.SRGB.ordinal,
+            ),
         )
     }
 }

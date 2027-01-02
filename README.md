@@ -51,18 +51,27 @@ NativeHdrImageView.file(
 )
 ```
 
-When supplied, the builder displays a replacement widget instead of reporting
-the failure to `FlutterError.onError`. Changing the source clears the error and
-loads the new image. Failures from replaced sources or disposed widgets are ignored.
+- `imageUrl`: Source for `NativeHdrImageView.network`; accepts an HTTP or HTTPS
+  URL.
+- `imagePath`: Local file path used by `NativeHdrImageView.file`. The file must
+  be readable by the application.
+- `imageBytes`: Original encoded image data (`Uint8List`) used by
+  `NativeHdrImageView.bytes`.
+- `width` and `height`: Optional widget dimensions.
+- `fit`: How the image is fitted within the widget; defaults to `BoxFit.contain`.
+- `errorBuilder`: Replaces the widget when loading fails, instead of reporting
+  the failure to `FlutterError.onError`. Changing the source clears the error;
+  failures from replaced sources or disposed widgets are ignored.
+- `frameBuilder`: Uses Flutter's `ImageFrameBuilder` callback signature. The
+  first frame is reported as frame `0` after the native image loads, and
+  `wasSynchronouslyLoaded` is always `false`.
+- `loadingBuilder`: Uses Flutter's `ImageLoadingBuilder` callback signature.
+  While loading, it receives a null progress event; native download progress is
+  not currently available.
 
-`frameBuilder` and `loadingBuilder` are also available on all constructors, with
-the same callback signatures as Flutter's `Image`. The first frame is reported
-as frame `0` after the native image has loaded, and `wasSynchronouslyLoaded` is
-always `false`. While loading, `loadingBuilder` receives a null progress event;
-native download progress is not currently available. The native view stays
-mounted beneath builder output so placeholders do not interrupt the native
-decode. The builder's `child` is an overlay slot; it is not the native view
-itself.
+The native view stays mounted beneath `frameBuilder` and `loadingBuilder`
+output, so placeholders do not interrupt native decoding. The builder's `child`
+is an overlay slot; it is not the native view itself.
 
 ### Network And File Access
 

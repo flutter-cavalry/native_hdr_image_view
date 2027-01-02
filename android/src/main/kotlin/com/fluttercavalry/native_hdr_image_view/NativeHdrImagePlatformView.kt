@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.BitmapFactory
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.drawable.BitmapDrawable
@@ -29,6 +30,15 @@ import java.util.WeakHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+
+internal fun requiresHdrWindowColorMode(hasGainmap: Boolean, colorSpaceId: Int?): Boolean {
+    return hasGainmap || when (colorSpaceId) {
+        ColorSpace.Named.BT2020_PQ.ordinal,
+        ColorSpace.Named.BT2020_HLG.ordinal,
+        -> true
+        else -> false
+    }
+}
 
 internal class NativeHdrImagePlatformView(
     context: Context,
@@ -286,8 +296,8 @@ internal class NativeHdrImagePlatformView(
         // Ultra HDR gain-map rendering and HDR window color mode require Android 14+.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         val bitmap = (drawable as? BitmapDrawable)?.bitmap ?: return
-        // Only request HDR output for images that actually contain a gain map.
-        if (!bitmap.hasGainmap()) return
+        // HDR gain maps and PQ/HLG images need an HDR output window.
+        if (!requiresHdrWindowColorMode(bitmap.hasGainmap(), bitmap.colorSpace?.id)) return
 
         val activity = findActivity(container.context) ?: return
         if (hdrActivity !== activity) {
